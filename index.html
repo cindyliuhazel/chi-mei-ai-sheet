@@ -1,0 +1,106 @@
+// 您的試算表 ID (請確認此 ID 正確)
+var SPREADSHEET_ID = '10Kfx3ISySstyzwz-h84oO3MZ-hQT1PIm7nYViPfSUKY';
+var SHEET_NAME = '報名單';
+
+/**
+ * 處理 GET 請求 - 用於讓儀表板讀取資料
+ */
+function doGet(e) {
+  var lock = LockService.getScriptLock();
+  lock.tryLock(10000);
+  
+  try {
+    var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    var sheet = ss.getSheetByName(SHEET_NAME);
+    
+    // 如果沒有資料，回傳空陣列
+    if (sheet.getLastRow() <= 1) {
+       return ContentService.createTextOutput(JSON.stringify({result: 'success', data: []}))
+      .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    // 讀取所有資料 (從第2列開始，避開標題)
+    var dataRange = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn());
+    var rawData = dataRange.getValues();
+    
+    // 將陣列轉換為物件陣列，方便前端處理
+    var formattedData = rawData.map(function(row) {
+      return {
+        timestamp: row[0],
+        name: row[1],
+        job_title: row[7],       // 職稱在第 H 欄
+        attendance: row[8],      // 出席確認
+        level: row[9],           // 程度
+        motivation: row[10]      // 動機
+      };
+    });
+
+    return ContentService.createTextOutput(JSON.stringify({result: 'success', data: formattedData}))
+      .setMimeType(ContentService.MimeType.JSON);
+      
+  } catch (error) {
+    return ContentService.createTextOutput(JSON.stringify({result: 'error', error: error.toString()}))
+      .setMimeType(ContentService.MimeType.JSON);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * 處理 POST 請求 - 用於接收報名表單
+ */
+function doPost(e) {
+  var lock = LockService.getScriptLock();
+  lock.tryLock(10000);
+  
+  try {
+    var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    var sheet = ss.getSheetByName(SHEET_NAME);
+    
+    var data = JSON.parse(e.postData.contents);
+    
+    var rowData = [
+      new Date(),
+      data.name,
+      data.emp_id,
+      data.dept,
+      data.email,
+      data.extension || '',
+      data.mobile || '',
+      translateJobTitle(data.job_title),
+      data.attendance_confirm ? '是' : '否',
+      translateLevel(data.level),
+      Array.isArray(data.motivation) ? data.motivation.join(', ') : data.motivation
+    ];
+    
+    sheet.appendRow(rowData);
+    
+    return ContentService.createTextOutput(JSON.stringify({result: 'success'}))
+      .setMimeType(ContentService.MimeType.JSON);
+      
+  } catch (error) {
+    return ContentService.createTextOutput(JSON.stringify({result: 'error', error: error.toString()}))
+      .setMimeType(ContentService.MimeType.JSON);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function translateJobTitle(code) {
+  var map = {'doctor': '醫師', 'nurse': '醫護人員', 'med_tech': '醫技人員', 'admin': '行政人員', 'other': '其他'};
+  return map[code] || code;
+}
+
+function translateLevel(code) {
+  var map = {'level1': '完全初學者', 'level2': '聽懂但不太會講', 'level3': '會講但不太會寫', 'level4': '會講也會寫'};
+  return map[code] || code;
+}
+
+function setupSheet() {
+  // (維持原本的初始化函式不變，略)
+  var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+  var sheet = ss.getSheetByName(SHEET_NAME);
+  if (!sheet) sheet = ss.insertSheet(SHEET_NAME);
+  var headers = ['報名時間', '姓名', '人事號', '單位/科別', 'Email', '分機', '手機', '職稱', '出席確認', '台語程度', '參加動機'];
+  sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+}
